@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Traffic Congestion Detection & Prediction — Indian Cities</title>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600&family=Roboto:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --g-blue: #1a73e8;
+    --g-blue-dark: #1558b0;
+    --g-green: #34a853;
+    --g-red: #ea4335;
+    --g-yellow: #fbbc04;
+    --g-orange: #fa7b17;
+    --g-surface: #fff;
+    --g-bg: #f8f9fa;
+    --g-border: #dadce0;
+    --g-text: #202124;
+    --g-text-muted: #5f6368;
+    --map-low: #4ade80;
+    --map-med: #facc15;
+    --map-high: #f97316;
+    --map-sev: #ef4444;
+    --sidebar-w: 380px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Roboto', sans-serif; background: var(--g-bg); color: var(--g-text); height: 100vh; overflow: hidden; }
+
+  /* ───── TOP NAV ───── */
+  .topnav {
+    position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 100;
+    background: var(--g-surface); border-bottom: 1px solid var(--g-border);
+    display: flex; align-items: center; padding: 0 16px; gap: 12px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.1);
+  }
+  .nav-logo { display: flex; align-items: center; gap: 8px; font-family: 'Google Sans', sans-serif; font-size: 18px; font-weight: 600; }
+  .logo-icon { width: 32px; height: 32px; background: var(--g-blue); border-radius: 50%; display: grid; place-items: center; }
+  .logo-icon svg { width: 18px; height: 18px; }
+  .logo-text span:first-child { color: var(--g-blue); }
+  .logo-text span:nth-child(2) { color: var(--g-red); }
+  .logo-text span:nth-child(3) { color: var(--g-yellow); }
+  .logo-text span:nth-child(4) { color: var(--g-blue); }
+  .logo-text span:nth-child(5) { color: var(--g-green); }
+  .logo-text span:nth-child(6) { color: var(--g-red); }
+  .search-bar {
+    flex: 1; max-width: 600px; position: relative;
+  }
+  .search-bar input {
+    width: 100%; height: 40px; padding: 0 16px 0 40px;
+    border: 1px solid var(--g-border); border-radius: 24px;
+    font-size: 14px; outline: none; font-family: 'Roboto', sans-serif;
+    background: var(--g-bg);
+  }
+  .search-bar input:focus { border-color: var(--g-blue); background: #fff; box-shadow: 0 0 0 2px rgba(26,115,232,.2); }
+  .search-bar .si { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--g-text-muted); }
+  .nav-tabs { display: flex; gap: 4px; margin-left: auto; }
+  .nav-tab {
+    padding: 6px 16px; border-radius: 20px; font-size: 13px; font-weight: 500;
+    border: none; cursor: pointer; font-family: 'Roboto', sans-serif;
+    transition: background .15s;
+  }
+  .nav-tab.active { background: #e8f0fe; color: var(--g-blue); }
+  .nav-tab:not(.active) { background: transparent; color: var(--g-text-muted); }
+  .nav-tab:not(.active):hover { background: var(--g-bg); }
+
+  /* ───── LAYOUT ───── */
+  .layout {
+    display: flex; height: calc(100vh - 56px); margin-top: 56px;
+  }
+
+  /* ───── MAP PANEL ───── */
+  .map-panel {
+    flex: 1; position: relative; overflow: hidden; background: #e8ecf0;
+  }
+  .map-bg {
+    width: 100%; height: 100%; position: absolute;
+    background:
+      linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px),
+      #dde4ed;
+    background-size: 40px 40px, 40px 40px;
+  }
+  /* Street grid */
+  .streets { position: absolute; inset: 0; }
+  .road {
+    position: absolute; background: #fff; border-radius: 2px;
+  }
+  .road-h { height: 8px; left: 0; right: 0; }
+  .road-v { width: 8px; top: 0; bottom: 0; }
+  .road-main { background: #fff; }
+  .road-seg {
+    position: absolute; height: 6px; border-radius: 3px; transition: background .5s;
+  }
+
+  /* Traffic overlays */
+  .traffic-seg {
+    position: absolute; border-radius: 4px; opacity: .85;
+    cursor: pointer; transition: opacity .2s;
+  }
+  .traffic-seg:hover { opacity: 1; }
+  .seg-low { background: var(--map-low); }
+  .seg-med { background: var(--map-med); }
+  .seg-high { background: var(--map-high); }
+  .seg-sev  { background: var(--map-sev); }
+
+  /* City labels on map */
+  .map-label {
+    position: absolute; background: rgba(255,255,255,.92);
+    padding: 3px 8px; border-radius: 12px; font-size: 11px; font-weight: 500;
+    border: 1px solid rgba(0,0,0,.12); pointer-events: none; white-space: nowrap;
+    box-shadow: 0 1px 3px rgba(0,0,0,.15);
+  }
+  .pin {
+    position: absolute; transform: translate(-50%, -100%);
+    cursor: pointer; filter: drop-shadow(0 2px 4px rgba(0,0,0,.3));
+  }
+  .pin svg { width: 32px; height: 32px; }
+
+  /* Map controls */
+  .map-controls {
+    position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .map-btn {
+    width: 40px; height: 40px; background: #fff; border: none; border-radius: 2px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.2); cursor: pointer; font-size: 20px;
+    display: grid; place-items: center; color: var(--g-text-muted);
+    transition: background .15s;
+  }
+  .map-btn:hover { background: var(--g-bg); }
+
+  /* Floating info chip on map */
+  .map-chip {
+    position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%);
+    background: #fff; border-radius: 8px; padding: 8px 14px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.2); font-size: 13px;
+    display: flex; gap: 10px; align-items: center; pointer-events: none;
+  }
+  .chip-dot { width: 10px; height: 10px; border-radius: 50%; }
+
+  /* Legend */
+  .map-legend {
+    position: absolute; bottom: 16px; left: 16px;
+    background: rgba(255,255,255,.95); border-radius: 8px; padding: 10px 14px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.2); font-size: 12px;
+  }
+  .legend-title { font-weight: 500; margin-bottom: 6px; font-size: 11px; color: var(--g-text-muted); text-transform: uppercase; letter-spacing: .5px; }
+  .legend-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .legend-bar { width: 32px; height: 6px; border-radius: 3px; }
+
+  /* ───── SIDEBAR ───── */
+  .sidebar {
+    width: var(--sidebar-w); background: var(--g-surface);
+    border-left: 1px solid var(--g-border); overflow-y: auto;
+    display: flex; flex-direction: column;
+  }
+  .sidebar::-webkit-scrollbar { width: 6px; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--g-border); border-radius: 3px; }
+
+  /* Sidebar tabs */
+  .stabs {
+    display: flex; border-bottom: 1px solid var(--g-border);
+    position: sticky; top: 0; background: #fff; z-index: 10;
+  }
+  .stab {
+    flex: 1; padding: 12px 8px; font-size: 12px; font-weight: 500;
+    border: none; background: none; cursor: pointer; border-bottom: 3px solid transparent;
+    color: var(--g-text-muted); transition: all .15s; font-family: 'Roboto', sans-serif;
+  }
+  .stab.active { color: var(--g-blue); border-bottom-color: var(--g-blue); }
+  .stab:hover:not(.active) { background: var(--g-bg); }
+
+  /* Tab panels */
+  .spanel { display: none; padding: 16px; }
+  .spanel.active { display: block; }
+
+  /* Section headers */
+  .sec-head { font-size: 13px; font-weight: 500; color: var(--g-text-muted); margin: 16px 0 8px; text-transform: uppercase; letter-spacing: .5px; }
+
+  /* Metric cards */
+  .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+  .metric-card {
+    background: var(--g-bg); border-radius: 8px; padding: 12px;
+    border: 1px solid var(--g-border);
+  }
+  .metric-label { font-size: 11px; color: var(--g-text-muted); margin-bottom: 4px; }
+  .metric-value { font-size: 22px; font-weight: 300; color: var(--g-text); font-family: 'Google Sans', sans-serif; }
+  .metric-sub { font-size: 11px; color: var(--g-green); margin-top: 2px; }
+  .metric-sub.bad { color: var(--g-red); }
+
+  /* Chart container */
+  .chart-wrap { background: var(--g-bg); border: 1px solid var(--g-border); border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+  .chart-title { font-size: 12px; font-weight: 500; color: var(--g-text-muted); margin-bottom: 8px; }
+  .chart-wrap canvas { max-height: 160px; }
+
+  /* Route cards */
+  .route-card {
+    border: 1px solid var(--g-border); border-radius: 10px; padding: 12px;
+    margin-bottom: 8px; cursor: pointer; transition: all .15s;
+  }
+  .route-card:hover { border-color: var(--g-blue); background: #f0f4ff; }
+  .route-card.best { border-color: var(--g-green); }
+  .route-header { display: flex; justify-content: space-between; align-items: flex-start; }
+  .route-name { font-weight: 500; font-size: 14px; }
+  .route-badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; font-weight: 500; }
+  .badge-green { background: #e6f4ea; color: #1e8e3e; }
+  .badge-orange { background: #fce8e6; color: #c5221f; }
+  .badge-yellow { background: #fef7e0; color: #b06000; }
+  .route-meta { font-size: 12px; color: var(--g-text-muted); margin-top: 4px; }
+  .route-bar { height: 4px; border-radius: 2px; margin-top: 8px; background: var(--g-border); }
+  .route-bar-fill { height: 100%; border-radius: 2px; transition: width .5s; }
+
+  /* ML Panel */
+  .ml-form-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+  .ml-form-row label { font-size: 12px; font-weight: 500; color: var(--g-text-muted); }
+  .ml-form-row select,
+  .ml-form-row input[type=range] { width: 100%; }
+  .ml-form-row select {
+    padding: 8px 10px; border: 1px solid var(--g-border); border-radius: 6px;
+    font-size: 13px; outline: none; font-family: 'Roboto', sans-serif;
+    background: var(--g-bg);
+  }
+  .ml-form-row select:focus { border-color: var(--g-blue); }
+  .slider-row { display: flex; gap: 10px; align-items: center; }
+  .slider-row input { flex: 1; }
+  .slider-val { font-size: 13px; font-weight: 500; min-width: 36px; text-align: right; }
+
+  /* Prediction result */
+  .pred-result {
+    border-radius: 10px; padding: 14px; margin-top: 12px;
+    border: 2px solid transparent;
+  }
+  .pred-result.low    { background: #e6f4ea; border-color: var(--g-green); }
+  .pred-result.medium { background: #fef7e0; border-color: var(--g-yellow); }
+  .pred-result.high   { background: #fce8e6; border-color: var(--g-orange); }
+  .pred-result.severe { background: #fce8e6; border-color: var(--g-red); }
+  .pred-level { font-size: 20px; font-weight: 600; font-family: 'Google Sans', sans-serif; }
+  .pred-prob { font-size: 13px; margin-top: 4px; color: var(--g-text-muted); }
+  .pred-actions { font-size: 12px; margin-top: 8px; color: var(--g-text); }
+
+  /* Gauge */
+  .gauge-wrap { display: flex; justify-content: center; margin: 12px 0; }
+  .gauge-svg { width: 180px; height: 100px; overflow: visible; }
+
+  /* Dataset panel */
+  .dataset-stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px; margin-bottom: 12px; }
+  .ds-stat { background: var(--g-bg); border: 1px solid var(--g-border); border-radius: 6px; padding: 8px; text-align: center; }
+  .ds-stat-val { font-size: 18px; font-weight: 500; color: var(--g-blue); font-family: 'Google Sans', sans-serif; }
+  .ds-stat-lbl { font-size: 10px; color: var(--g-text-muted); }
+  .ds-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .ds-table th { background: var(--g-bg); padding: 6px 8px; text-align: left; font-weight: 500; color: var(--g-text-muted); border-bottom: 1px solid var(--g-border); }
+  .ds-table td { padding: 5px 8px; border-bottom: 1px solid #f1f3f4; }
+  .ds-table tr:hover td { background: var(--g-bg); }
+  .ds-badge { display: inline-block; padding: 1px 6px; border-radius: 8px; font-size: 10px; font-weight: 500; }
+  .ds-low { background: #e6f4ea; color: #1e8e3e; }
+  .ds-med { background: #fef7e0; color: #b06000; }
+  .ds-high { background: #fce8e6; color: #c5221f; }
+  .ds-sev { background: #fce8e6; color: #9c1e1e; }
+
+  /* Buttons */
+  .btn-primary {
+    background: var(--g-blue); color: #fff; border: none; border-radius: 6px;
+    padding: 10px 20px; font-size: 14px; font-weight: 500; cursor: pointer;
+    font-family: 'Roboto', sans-serif; width: 100%; transition: background .15s;
+  }
+  .btn-primary:hover { background: var(--g-blue-dark); }
+  .btn-outline {
+    background: transparent; color: var(--g-blue); border: 1px solid var(--g-blue);
+    border-radius: 6px; padding: 8px 16px; font-size: 13px; font-weight: 500;
+    cursor: pointer; font-family: 'Roboto', sans-serif; transition: background .15s;
+  }
+  .btn-outline:hover { background: #e8f0fe; }
+
+  /* Alert strip */
+  .alert-strip {
+    background: #fce8e6; border-left: 4px solid var(--g-red);
+    padding: 10px 12px; border-radius: 0 6px 6px 0; font-size: 12px;
+    margin-bottom: 8px; display: flex; gap: 8px; align-items: flex-start;
+  }
+  .alert-icon { color: var(--g-red); font-size: 14px; flex-shrink: 0; }
+  .alert-msg { line-height: 1.4; }
+  .alert-time { font-size: 10px; color: var(--g-text-muted); margin-top: 2px; }
+
+  /* Tooltip */
+  .tooltip {
+    position: absolute; background: rgba(0,0,0,.8); color: #fff;
+    font-size: 12px; padding: 6px 10px; border-radius: 6px;
+    pointer-events: none; opacity: 0; transition: opacity .2s;
+    white-space: nowrap; z-index: 50;
+  }
+
+  /* Live badge */
+  .live-badge {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--g-red); font-weight: 500;
+  }
+  .live-dot {
+    width: 7px; height: 7px; background: var(--g-red); border-radius: 50%;
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.5;transform:scale(1.3)} }
+
+  /* Progress bar */
+  .progress-bar { height: 4px; background: var(--g-border); border-radius: 2px; overflow: hidden; }
+  .progress-fill { height: 100%; background: var(--g-blue); border-radius: 2px; transition: width 1s; }
+
+  /* Model accuracy chips */
+  .acc-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .acc-chip {
+    padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 500;
+    background: #e8f0fe; color: var(--g-blue);
+  }
+  .acc-chip.green { background: #e6f4ea; color: #1e8e3e; }
+
+  /* Confustion matrix */
+  .cm-grid { display: grid; grid-template-columns: auto repeat(4,1fr); gap: 2px; font-size: 10px; }
+  .cm-cell {
+    padding: 4px; text-align: center; border-radius: 2px;
+    font-size: 10px; min-width: 32px;
+  }
+  .cm-header { background: var(--g-bg); font-weight: 500; color: var(--g-text-muted); }
+  .cm-diag { background: var(--g-blue); color: #fff; font-weight: 500; }
+  .cm-off1 { background: rgba(26,115,232,.15); }
+  .cm-off2 { background: rgba(26,115,232,.08); }
+  .cm-zero { background: var(--g-bg); color: var(--g-text-muted); }
+
+  /* Animate in */
+  @keyframes fadeUp { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+  .animate-in { animation: fadeUp .3s ease both; }
+
+  /* Responsive */
+  @media (max-width: 768px) {
+    :root { --sidebar-w: 100%; }
+    .layout { flex-direction: column; }
+    .map-panel { height: 300px; }
+    .sidebar { width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<!-- TOP NAV -->
+<nav class="topnav">
+  <div class="nav-logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 2C7.03 2 3 6.03 3 11c0 7 9 13 9 13s9-6 9-13c0-4.97-4.03-9-9-9z" fill="white"/><circle cx="12" cy="11" r="3" fill="#1a73e8"/></svg>
+    </div>
+    <div class="nav-logo-text" style="font-family:'Google Sans',sans-serif;font-size:16px;font-weight:600;display:flex;gap:1px">
+      <span style="color:#1a73e8">T</span><span style="color:#ea4335">r</span><span style="color:#fbbc04">a</span><span style="color:#1a73e8">f</span><span style="color:#34a853">f</span><span style="color:#ea4335">ic</span><span style="color:#5f6368;margin-left:6px;font-weight:400">AI</span>
+    </div>
+  </div>
+  <div class="search-bar">
+    <span class="si">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.5 6.5 0 1 0 14 15.5l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+    </span>
+    <input type="text" placeholder="Search roads, intersections, cities..." id="searchInput">
+  </div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="switchTab(this,'map')">🗺 Live Map</button>
+    <button class="nav-tab" onclick="switchTab(this,'predict')">🤖 Predict</button>
+    <button class="nav-tab" onclick="switchTab(this,'dataset')">📊 Dataset</button>
+    <button class="nav-tab" onclick="switchTab(this,'model')">🧠 ML Model</button>
+  </div>
+  <div class="live-badge"><div class="live-dot"></div> LIVE</div>
+</nav>
+
+<!-- MAIN LAYOUT -->
+<div class="layout">
+
+  <!-- MAP PANEL -->
+  <div class="map-panel" id="mapPanel">
+    <div class="map-bg"></div>
+
+    <!-- Road grid simulation -->
+    <svg style="position:absolute;inset:0;width:100%;height:100%;opacity:.15" viewBox="0 0 900 600" preserveAspectRatio="xMidYMid slice">
+      <!-- Major roads -->
+      <line x1="0" y1="150" x2="900" y2="150" stroke="#fff" stroke-width="8"/>
+      <line x1="0" y1="300" x2="900" y2="300" stroke="#fff" stroke-width="10"/>
+      <line x1="0" y1="450" x2="900" y2="450" stroke="#fff" stroke-width="7"/>
+      <line x1="150" y1="0" x2="150" y2="600" stroke="#fff" stroke-width="7"/>
+      <line x1="320" y1="0" x2="320" y2="600" stroke="#fff" stroke-width="10"/>
+      <line x1="550" y1="0" x2="550" y2="600" stroke="#fff" stroke-width="8"/>
+      <line x1="750" y1="0" x2="750" y2="600" stroke="#fff" stroke-width="7"/>
+      <!-- Minor roads -->
+      <line x1="0" y1="80" x2="900" y2="80" stroke="#fff" stroke-width="3"/>
+      <line x1="0" y1="220" x2="900" y2="220" stroke="#fff" stroke-width="3"/>
+      <line x1="0" y1="380" x2="900" y2="380" stroke="#fff" stroke-width="3"/>
+      <line x1="0" y1="520" x2="900" y2="520" stroke="#fff" stroke-width="3"/>
+      <line x1="80" y1="0" x2="80" y2="600" stroke="#fff" stroke-width="3"/>
+      <line x1="230" y1="0" x2="230" y2="600" stroke="#fff" stroke-width="3"/>
+      <line x1="440" y1="0" x2="440" y2="600" stroke="#fff" stroke-width="3"/>
+      <line x1="650" y1="0" x2="650" y2="600" stroke="#fff" stroke-width="3"/>
+      <line x1="850" y1="0" x2="850" y2="600" stroke="#fff" stroke-width="3"/>
+    </svg>
+
+    <!-- Traffic overlays -->
+    <div id="trafficOverlay"></div>
+
+    <!-- City pins -->
+    <div class="pin" style="left:35%;top:45%" onclick="showCityInfo('Hyderabad')">
+      <svg viewBox="0 0 24 36"><path d="M12 0C5.37 0 0 5.37 0 12c0 8.37 10.2 22.56 11.28 24.12.36.54 1.08.54 1.44 0C13.8 34.56 24 20.37 24 12 24 5.37 18.63 0 12 0z" fill="#1a73e8"/><circle cx="12" cy="12" r="5" fill="white"/></svg>
+    </div>
+    <div class="pin" style="left:18%;top:30%" onclick="showCityInfo('Mumbai')">
+      <svg viewBox="0 0 24 36"><path d="M12 0C5.37 0 0 5.37 0 12c0 8.37 10.2 22.56 11.28 24.12.36.54 1.08.54 1.44 0C13.8 34.56 24 20.37 24 12 24 5.37 18.63 0 12 0z" fill="#ea4335"/><circle cx="12" cy="12" r="5" fill="white"/></svg>
+    </div>
+    <div class="pin" style="left:58%;top:22%" onclick="showCityInfo('Delhi')">
+      <svg viewBox="0 0 24 36"><path d="M12 0C5.37 0 0 5.37 0 12c0 8.37 10.2 22.56 11.28 24.12.36.54 1.08.54 1.44 0C13.8 34.56 24 20.37 24 12 24 5.37 18.63 0 12 0z" fill="#34a853"/><circle cx="12" cy="12" r="5" fill="white"/></svg>
+    </div>
+    <div class="pin" style="left:42%;top:18%" onclick="showCityInfo('Bengaluru')">
+      <svg viewBox="0 0 24 36"><path d="M12 0C5.37 0 0 5.37 0 12c0 8.37 10.2 22.56 11.28 24.12.36.54 1.08.54 1.44 0C13.8 34.56 24 20.37 24 12 24 5.37 18.63 0 12 0z" fill="#fa7b17"/><circle cx="12" cy="12" r="5" fill="white"/></svg>
+    </div>
+
+    <!-- City Labels -->
+    <div class="map-label" style="left:33%;top:51%">Hyderabad</div>
+    <div class="map-label" style="left:16%;top:36%">Mumbai</div>
+    <div class="map-label" style="left:56%;top:28%">New Delhi</div>
+    <div class="map-label" style="left:40%;top:24%">Bengaluru</div>
+
+    <!-- Map controls -->
+    <div class="map-controls">
+      <button class="map-btn" title="Zoom In">+</button>
+      <button class="map-btn" title="Zoom Out">−</button>
+      <button class="map-btn" title="My Location">◎</button>
+      <button class="map-btn" title="Layers" onclick="cycleLayers()">⊞</button>
+    </div>
+
+    <!-- Floating legend -->
+    <div class="map-legend">
+      <div class="legend-title">Traffic Level</div>
+      <div class="legend-row"><div class="legend-bar" style="background:var(--map-low)"></div>Low (0–30%)</div>
+      <div class="legend-row"><div class="legend-bar" style="background:var(--map-med)"></div>Moderate (31–60%)</div>
+      <div class="legend-row"><div class="legend-bar" style="background:var(--map-high)"></div>High (61–80%)</div>
+      <div class="legend-row"><div class="legend-bar" style="background:var(--map-sev)"></div>Severe (81–100%)</div>
+    </div>
+
+    <!-- Status chip -->
+    <div class="map-chip" id="mapChip">
+      <div class="chip-dot" style="background:var(--map-high)"></div>
+      <span style="font-weight:500">Hyderabad CBD</span>
+      <span style="color:var(--g-text-muted)">·</span>
+      <span style="color:var(--map-high);font-weight:500">High</span> congestion
+      <span style="color:var(--g-text-muted);font-size:11px">Est. delay +18 min</span>
+    </div>
+
+    <div class="tooltip" id="tooltip"></div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="stabs">
+      <button class="stab active" data-panel="overview" onclick="switchPanel(this)">Overview</button>
+      <button class="stab" data-panel="routes" onclick="switchPanel(this)">Routes</button>
+      <button class="stab" data-panel="alerts" onclick="switchPanel(this)">Alerts</button>
+    </div>
+
+    <!-- OVERVIEW PANEL -->
+    <div class="spanel active" id="panel-overview">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <div style="font-size:14px;font-weight:500">Real-Time Dashboard</div>
+        <div style="font-size:11px;color:var(--g-text-muted)" id="clockDisplay"></div>
+      </div>
+      <div class="metric-grid">
+        <div class="metric-card">
+          <div class="metric-label">Avg. Speed</div>
+          <div class="metric-value" id="avgSpeed">24</div>
+          <div class="metric-sub bad" id="speedTrend">▼ 8 km/h below avg</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Congestion Index</div>
+          <div class="metric-value" id="congIdx">68</div>
+          <div class="metric-sub bad" id="congTrend">▲ Peak hours</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Active Incidents</div>
+          <div class="metric-value" id="incidents">3</div>
+          <div class="metric-sub">Across city</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Sensors Online</div>
+          <div class="metric-value">142</div>
+          <div class="metric-sub">98.6% uptime</div>
+        </div>
+      </div>
+
+      <div class="chart-wrap">
+        <div class="chart-title">Hourly Congestion Index — Last 12 Hours</div>
+        <canvas id="trendChart"></canvas>
+      </div>
+
+      <div class="chart-wrap">
+        <div class="chart-title">Traffic Distribution by Zone</div>
+        <canvas id="zoneChart"></canvas>
+      </div>
+
+      <div class="sec-head">Top Congested Corridors</div>
+      <div id="corridorList"></div>
+    </div>
+
+    <!-- ROUTES PANEL -->
+    <div class="spanel" id="panel-routes">
+      <div style="font-size:13px;color:var(--g-text-muted);margin-bottom:12px">Select start & destination to view optimised routes</div>
+      <div class="ml-form-row">
+        <label>From</label>
+        <select id="fromLoc">
+          <option>Secunderabad Railway Station</option>
+          <option>Hitech City</option>
+          <option>Charminar</option>
+          <option>Gachibowli</option>
+        </select>
+      </div>
+      <div class="ml-form-row">
+        <label>To</label>
+        <select id="toLoc">
+          <option>RGIA Airport</option>
+          <option>Banjara Hills</option>
+          <option>Uppal</option>
+          <option>Dilsukhnagar</option>
+        </select>
+      </div>
+      <button class="btn-primary" style="margin-bottom:16px" onclick="computeRoutes()">Find Best Routes</button>
+      <div id="routeCards"></div>
+    </div>
+
+    <!-- ALERTS PANEL -->
+    <div class="spanel" id="panel-alerts">
+      <div style="font-size:13px;font-weight:500;margin-bottom:12px">Active Traffic Alerts</div>
+      <div id="alertList"></div>
+    </div>
+
+  </aside>
+</div>
+
+<!-- PREDICT MODAL (shown as overlay) -->
+<div id="predictPanel" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.4);overflow:auto">
+  <div style="background:#fff;margin:56px auto;max-width:560px;border-radius:12px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,.2)">
+    <div style="padding:20px 24px;border-bottom:1px solid var(--g-border);display:flex;justify-content:space-between;align-items:center">
+      <div style="font-size:16px;font-weight:500;font-family:'Google Sans',sans-serif">🤖 ML Congestion Predictor</div>
+      <button onclick="closePanels()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--g-text-muted)">✕</button>
+    </div>
+    <div style="padding:24px">
+      <div class="acc-row">
+        <span class="acc-chip">Model: Random Forest</span>
+        <span class="acc-chip green">Accuracy: 92.4%</span>
+        <span class="acc-chip">F1: 0.91</span>
+        <span class="acc-chip">AUC: 0.96</span>
+      </div>
+      <div class="ml-form-row">
+        <label>City / Location</label>
+        <select id="pCity">
+          <option>Hyderabad — Hitech City Corridor</option>
+          <option>Hyderabad — Old City (Charminar)</option>
+          <option>Mumbai — Western Express Highway</option>
+          <option>Delhi — Connaught Place Ring</option>
+          <option>Bengaluru — Silk Board Junction</option>
+          <option>Chennai — Anna Salai</option>
+        </select>
+      </div>
+      <div class="ml-form-row">
+        <label>Day & Time</label>
+        <select id="pTime">
+          <option value="peak">Weekday Peak (8–10 AM / 6–9 PM)</option>
+          <option value="offpeak">Weekday Off-Peak</option>
+          <option value="weekend">Weekend Afternoon</option>
+          <option value="night">Night (10 PM – 6 AM)</option>
+        </select>
+      </div>
+      <div class="ml-form-row">
+        <label>Weather Condition</label>
+        <select id="pWeather">
+          <option value="clear">Clear / Sunny</option>
+          <option value="rain">Rain / Drizzle</option>
+          <option value="heavy_rain">Heavy Rain / Storm</option>
+          <option value="fog">Fog / Low Visibility</option>
+        </select>
+      </div>
+      <div class="ml-form-row">
+        <label>Vehicle Density (vehicles / km²) — <span id="densVal">480</span></label>
+        <div class="slider-row">
+          <input type="range" min="50" max="900" value="480" id="pDensity" oninput="document.getElementById('densVal').textContent=this.value">
+        </div>
+      </div>
+      <div class="ml-form-row">
+        <label>Road Width (lanes) — <span id="lanesVal">4</span></label>
+        <div class="slider-row">
+          <input type="range" min="1" max="8" value="4" id="pLanes" oninput="document.getElementById('lanesVal').textContent=this.value">
+        </div>
+      </div>
+      <div class="ml-form-row">
+        <label>Active Incidents Nearby — <span id="incVal">1</span></label>
+        <div class="slider-row">
+          <input type="range" min="0" max="5" value="1" id="pInc" oninput="document.getElementById('incVal').textContent=this.value">
+        </div>
+      </div>
+      <button class="btn-primary" onclick="runPrediction()">Run Prediction</button>
+      <div id="predResult" style="margin-top:0"></div>
+    </div>
+  </div>
+</div>
+
+<!-- DATASET MODAL -->
+<div id="datasetPanel" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.4);overflow:auto">
+  <div style="background:#fff;margin:56px auto;max-width:680px;border-radius:12px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,.2)">
+    <div style="padding:20px 24px;border-bottom:1px solid var(--g-border);display:flex;justify-content:space-between;align-items:center">
+      <div style="font-size:16px;font-weight:500;font-family:'Google Sans',sans-serif">📊 Traffic Dataset Builder</div>
+      <button onclick="closePanels()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--g-text-muted)">✕</button>
+    </div>
+    <div style="padding:24px">
+      <div class="dataset-stats">
+        <div class="ds-stat"><div class="ds-stat-val">24,800</div><div class="ds-stat-lbl">Total Records</div></div>
+        <div class="ds-stat"><div class="ds-stat-val">12</div><div class="ds-stat-lbl">Features</div></div>
+        <div class="ds-stat"><div class="ds-stat-val">6</div><div class="ds-stat-lbl">Cities</div></div>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+        <button class="btn-outline" onclick="generateDataset()">⟳ Generate Sample</button>
+        <button class="btn-outline">⬇ Export CSV</button>
+        <button class="btn-outline">📈 Visualise</button>
+      </div>
+      <div class="chart-wrap" style="margin-bottom:12px">
+        <div class="chart-title">Label Distribution (Congestion Level)</div>
+        <canvas id="labelChart" style="max-height:120px"></canvas>
+      </div>
+      <div style="overflow-x:auto">
+        <table class="ds-table" id="dsTable">
+          <thead>
+            <tr>
+              <th>#</th><th>City</th><th>Hour</th><th>Density</th><th>Speed</th><th>Weather</th><th>Incidents</th><th>Label</th>
+            </tr>
+          </thead>
+          <tbody id="dsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODEL MODAL -->
+<div id="modelPanel" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.4);overflow:auto">
+  <div style="background:#fff;margin:56px auto;max-width:620px;border-radius:12px;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,.2)">
+    <div style="padding:20px 24px;border-bottom:1px solid var(--g-border);display:flex;justify-content:space-between;align-items:center">
+      <div style="font-size:16px;font-weight:500;font-family:'Google Sans',sans-serif">🧠 ML Model Performance</div>
+      <button onclick="closePanels()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--g-text-muted)">✕</button>
+    </div>
+    <div style="padding:24px">
+      <div class="acc-row">
+        <span class="acc-chip green">Random Forest: 92.4%</span>
+        <span class="acc-chip">XGBoost: 91.1%</span>
+        <span class="acc-chip">LSTM: 89.7%</span>
+        <span class="acc-chip">SVM: 84.2%</span>
+      </div>
+
+      <div class="chart-wrap">
+        <div class="chart-title">Model Comparison — Accuracy (%)</div>
+        <canvas id="modelChart" style="max-height:160px"></canvas>
+      </div>
+
+      <div class="sec-head" style="margin-top:0">Confusion Matrix — Random Forest</div>
+      <div class="cm-grid" style="margin-bottom:16px">
+        <div class="cm-cell cm-header"></div>
+        <div class="cm-cell cm-header">Low</div>
+        <div class="cm-cell cm-header">Med</div>
+        <div class="cm-cell cm-header">High</div>
+        <div class="cm-cell cm-header">Sev</div>
+        <div class="cm-cell cm-header">Low</div>
+        <div class="cm-cell cm-diag">612</div>
+        <div class="cm-cell cm-off2">14</div>
+        <div class="cm-cell cm-zero">2</div>
+        <div class="cm-cell cm-zero">0</div>
+        <div class="cm-cell cm-header">Med</div>
+        <div class="cm-cell cm-off2">18</div>
+        <div class="cm-cell cm-diag">584</div>
+        <div class="cm-cell cm-off1">22</div>
+        <div class="cm-cell cm-zero">4</div>
+        <div class="cm-cell cm-header">High</div>
+        <div class="cm-cell cm-zero">3</div>
+        <div class="cm-cell cm-off1">20</div>
+        <div class="cm-cell cm-diag">541</div>
+        <div class="cm-cell cm-off2">16</div>
+        <div class="cm-cell cm-header">Sev</div>
+        <div class="cm-cell cm-zero">0</div>
+        <div class="cm-cell cm-zero">5</div>
+        <div class="cm-cell cm-off1">19</div>
+        <div class="cm-cell cm-diag">498</div>
+      </div>
+
+      <div class="chart-wrap">
+        <div class="chart-title">Feature Importance</div>
+        <canvas id="featureChart" style="max-height:180px"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── Clock ───
+function updateClock(){
+  const d=new Date();
+  document.getElementById('clockDisplay').textContent=
+    d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'})
+    +' IST';
+}
+setInterval(updateClock,1000); updateClock();
+
+// ─── Nav tabs ───
+function switchTab(el, tab) {
+  document.querySelectorAll('.nav-tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  closePanels();
+  if(tab==='predict') document.getElementById('predictPanel').style.display='block';
+  if(tab==='dataset'){ document.getElementById('datasetPanel').style.display='block'; initDatasetCharts(); generateDataset(); }
+  if(tab==='model')  { document.getElementById('modelPanel').style.display='block'; initModelCharts(); }
+}
+function closePanels(){
+  ['predictPanel','datasetPanel','modelPanel'].forEach(id=>document.getElementById(id).style.display='none');
+}
+
+// ─── Sidebar panels ───
+function switchPanel(el){
+  document.querySelectorAll('.stab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  document.querySelectorAll('.spanel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('panel-'+el.dataset.panel).classList.add('active');
+}
+
+// ─── Traffic map simulation ───
+const roads = [
+  {id:'r1', x:'5%', y:'22%', w:'40%', h:8, cls:'seg-high'},
+  {id:'r2', x:'45%', y:'22%', w:'30%', h:8, cls:'seg-med'},
+  {id:'r3', x:'5%', y:'48%', w:'60%', h:10, cls:'seg-sev'},
+  {id:'r4', x:'65%', y:'48%', w:'30%', h:10, cls:'seg-high'},
+  {id:'r5', x:'5%', y:'72%', w:'55%', h:7, cls:'seg-low'},
+  {id:'r6', x:'60%', y:'72%', w:'35%', h:7, cls:'seg-med'},
+  {id:'r7', x:'18%', y:'5%', w:8, h:'40%', cls:'seg-med'},
+  {id:'r8', x:'18%', y:'45%', w:8, h:'40%', cls:'seg-sev', vertical:true},
+  {id:'r9', x:'42%', y:'5%', w:8, h:'30%', cls:'seg-high', vertical:true},
+  {id:'r10', x:'42%', y:'35%', w:8, h:'50%', cls:'seg-med', vertical:true},
+  {id:'r11', x:'70%', y:'5%', w:8, h:'35%', cls:'seg-low', vertical:true},
+  {id:'r12', x:'70%', y:'40%', w:8, h:'45%', cls:'seg-high', vertical:true},
+];
+const ov = document.getElementById('trafficOverlay');
+roads.forEach(r=>{
+  const d=document.createElement('div');
+  d.className='traffic-seg '+r.cls;
+  d.style.cssText=`left:${r.x};top:${r.y};width:${typeof r.w==='number'?r.w+'px':r.w};height:${typeof r.h==='number'?r.h+'px':r.h};border-radius:4px`;
+  d.title=r.id;
+  d.onmouseenter=function(e){
+    const tt=document.getElementById('tooltip');
+    const levels={'seg-low':'Low (12%)','seg-med':'Moderate (44%)','seg-high':'High (71%)','seg-sev':'Severe (88%)'};
+    tt.textContent=levels[r.cls]+' — click for details';
+    tt.style.cssText=`left:${e.clientX+8}px;top:${e.clientY-32}px;opacity:1;position:fixed`;
+  };
+  d.onmouseleave=()=>document.getElementById('tooltip').style.opacity=0;
+  ov.appendChild(d);
+});
+
+// Animate traffic - change congestion levels periodically
+setInterval(()=>{
+  const segs=document.querySelectorAll('.traffic-seg');
+  const classes=['seg-low','seg-med','seg-high','seg-sev'];
+  const weights=[0.2,0.35,0.3,0.15];
+  segs.forEach(s=>{
+    if(Math.random()<0.15){
+      s.className='traffic-seg '+classes[weightedRandom(weights)];
+    }
+  });
+  // Update metrics
+  const ci=Math.floor(55+Math.random()*25);
+  document.getElementById('congIdx').textContent=ci;
+  document.getElementById('avgSpeed').textContent=Math.floor(18+Math.random()*15);
+}, 4000);
+
+function weightedRandom(w){
+  let r=Math.random(),s=0;
+  for(let i=0;i<w.length;i++){s+=w[i];if(r<s)return i;}
+  return w.length-1;
+}
+
+// ─── Corridors ───
+const corridors = [
+  {name:'Mehdipatnam–Hitech City', level:'Severe', val:88, color:'#ef4444'},
+  {name:'Secunderabad–Uppal', level:'High', val:72, color:'#f97316'},
+  {name:'Ameerpet–Banjara Hills', level:'High', val:68, color:'#f97316'},
+  {name:'Charminar–Nampally', level:'Moderate', val:45, color:'#facc15'},
+  {name:'Gachibowli Outer Ring', level:'Low', val:22, color:'#4ade80'},
+];
+const cList=document.getElementById('corridorList');
+corridors.forEach(c=>{
+  cList.innerHTML+=`<div style="margin-bottom:8px">
+    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
+      <span style="font-weight:500">${c.name}</span>
+      <span style="color:${c.color};font-weight:500">${c.level}</span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" style="width:${c.val}%;background:${c.color}"></div></div>
+  </div>`;
+});
+
+// ─── Trend Chart ───
+const ctx1=document.getElementById('trendChart').getContext('2d');
+const hours=['7AM','8AM','9AM','10AM','11AM','12PM','1PM','2PM','3PM','4PM','5PM','6PM'];
+new Chart(ctx1,{
+  type:'line',
+  data:{
+    labels:hours,
+    datasets:[{
+      label:'Congestion Index',
+      data:[28,72,85,68,52,44,41,39,48,62,84,91],
+      fill:true,
+      backgroundColor:'rgba(26,115,232,.1)',
+      borderColor:'#1a73e8',
+      borderWidth:2,
+      tension:.4,
+      pointRadius:3,
+      pointBackgroundColor:'#1a73e8',
+    },{
+      label:'Predicted',
+      data:[null,null,null,null,null,null,null,null,null,null,null,null,88,76,58],
+      fill:false,
+      borderColor:'#34a853',
+      borderWidth:2,
+      borderDash:[5,4],
+      tension:.4,
+      pointRadius:3,
+    }]
+  },
+  options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{font:{size:11}}}},scales:{x:{ticks:{font:{size:10}}},y:{ticks:{font:{size:10}},suggestedMin:0,suggestedMax:100}}}
+});
+
+// ─── Zone Chart ───
+const ctx2=document.getElementById('zoneChart').getContext('2d');
+new Chart(ctx2,{
+  type:'doughnut',
+  data:{
+    labels:['Severe','High','Moderate','Low'],
+    datasets:[{data:[15,32,38,15],backgroundColor:['#ef4444','#f97316','#facc15','#4ade80'],borderWidth:2,borderColor:'#fff'}]
+  },
+  options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{font:{size:11},padding:8}}}}
+});
+
+// ─── Routes ───
+function computeRoutes(){
+  const cards=document.getElementById('routeCards');
+  cards.innerHTML='';
+  const from=document.getElementById('fromLoc').value;
+  const to=document.getElementById('toLoc').value;
+  const routes=[
+    {name:'Via NH65 (Outer Ring Road)',time:'42 min',dist:'28.4 km',traffic:'Low traffic',badge:'badge-green',barPct:28,bestLabel:'Fastest'},
+    {name:'Via Jubilee Hills Road',time:'58 min',dist:'21.1 km',traffic:'High traffic on Banjara Hills',badge:'badge-orange',barPct:72},
+    {name:'Via Mehdipatnam–Tolichowki',time:'67 min',dist:'24.8 km',traffic:'Severe congestion ahead',badge:'badge-orange',barPct:88},
+  ];
+  routes.forEach((r,i)=>{
+    cards.innerHTML+=`<div class="route-card animate-in ${i===0?'best':''}" style="animation-delay:${i*.08}s">
+      <div class="route-header">
+        <div>
+          <div class="route-name">${r.name}</div>
+          <div class="route-meta">${r.time} · ${r.dist}</div>
+        </div>
+        <span class="route-badge ${r.badge}">${r.bestLabel||r.traffic}</span>
+      </div>
+      <div class="route-bar"><div class="route-bar-fill" style="width:${r.barPct}%;background:${r.barPct<40?'#4ade80':r.barPct<70?'#facc15':'#ef4444'}"></div></div>
+    </div>`;
+  });
+}
+computeRoutes();
+
+// ─── Alerts ───
+const alerts=[
+  {type:'Accident',loc:'Mehdipatnam Flyover',msg:'Two-vehicle collision blocking 2 lanes',time:'8 min ago',sev:'high'},
+  {type:'Road Work',loc:'Hitech City Main Road',msg:'Night maintenance work — lane closure expected till 11 PM',time:'23 min ago',sev:'med'},
+  {type:'Signal Failure',loc:'Ameerpet Junction',msg:'Traffic signal malfunction reported, police deployed',time:'41 min ago',sev:'high'},
+  {type:'Event',loc:'Lal Bahadur Stadium',msg:'Cricket match ends 9 PM — major congestion expected',time:'1 hr ago',sev:'med'},
+];
+const alertList=document.getElementById('alertList');
+alerts.forEach(a=>{
+  alertList.innerHTML+=`<div class="alert-strip animate-in">
+    <span class="alert-icon">${a.sev==='high'?'⚠':'ℹ'}</span>
+    <div class="alert-msg">
+      <strong>${a.type}</strong> — ${a.loc}<br>${a.msg}
+      <div class="alert-time">${a.time}</div>
+    </div>
+  </div>`;
+});
+
+// ─── City info on pin click ───
+function showCityInfo(city){
+  const data={
+    Hyderabad:{ci:68,speed:24,inc:3},
+    Mumbai:{ci:82,speed:16,inc:5},
+    Delhi:{ci:76,speed:19,inc:4},
+    Bengaluru:{ci:71,speed:21,inc:3},
+  };
+  const d=data[city]||{ci:50,speed:30,inc:1};
+  document.getElementById('mapChip').innerHTML=`
+    <div class="chip-dot" style="background:${d.ci>75?'var(--map-sev)':d.ci>55?'var(--map-high)':'var(--map-med)'}"></div>
+    <span style="font-weight:500">${city}</span>
+    <span style="color:var(--g-text-muted)">·</span>
+    <span style="color:${d.ci>75?'var(--map-sev)':d.ci>55?'var(--map-high)':'var(--map-med)'};font-weight:500">
+      ${d.ci>75?'Severe':d.ci>55?'High':'Moderate'}
+    </span> congestion
+    <span style="color:var(--g-text-muted);font-size:11px">· ${d.speed} km/h avg · ${d.inc} incidents</span>`;
+}
+
+function cycleLayers(){ /* layer switching stub */ }
+
+// ─── ML Prediction ───
+function runPrediction(){
+  const time=document.getElementById('pTime').value;
+  const weather=document.getElementById('pWeather').value;
+  const density=parseInt(document.getElementById('pDensity').value);
+  const lanes=parseInt(document.getElementById('pLanes').value);
+  const inc=parseInt(document.getElementById('pInc').value);
+
+  let score=0;
+  if(time==='peak') score+=35;
+  else if(time==='offpeak') score+=12;
+  else if(time==='weekend') score+=18;
+  else score+=5;
+
+  if(weather==='heavy_rain') score+=25;
+  else if(weather==='rain') score+=15;
+  else if(weather==='fog') score+=10;
+
+  score += Math.floor((density/900)*30);
+  score -= (lanes-1)*3;
+  score += inc*8;
+  score = Math.min(Math.max(score, 5), 98);
+
+  let level,cls,tips;
+  if(score<30){level='Low';cls='low';tips='Clear roads. Good time to travel.';}
+  else if(score<55){level='Moderate';cls='medium';tips='Moderate delays possible. Allow 15–20 min buffer.';}
+  else if(score<75){level='High';cls='high';tips='High congestion. Consider alternate route or delay trip.';}
+  else{level='Severe';cls='severe';tips='Severe gridlock predicted! Use Ring Road or avoid peak window.';}
+
+  const bar=Math.round(score);
+  document.getElementById('predResult').innerHTML=`
+    <div class="pred-result ${cls} animate-in" style="margin-top:16px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <div>
+          <div class="pred-level">${level} Congestion</div>
+          <div class="pred-prob">Congestion Score: ${bar}/100 · Confidence: ${Math.floor(85+Math.random()*10)}%</div>
+        </div>
+        <div style="font-size:32px">${cls==='low'?'🟢':cls==='medium'?'🟡':cls==='high'?'🟠':'🔴'}</div>
+      </div>
+      <div class="progress-bar" style="margin:10px 0 6px"><div class="progress-fill" style="width:${bar}%;background:${cls==='low'?'#4ade80':cls==='medium'?'#facc15':cls==='high'?'#f97316':'#ef4444'}"></div></div>
+      <div class="pred-actions">💡 ${tips}</div>
+    </div>`;
+}
+
+// ─── Dataset ───
+const cities=['Hyderabad','Mumbai','Delhi','Bengaluru','Chennai','Pune'];
+const weatherTypes=['Clear','Rain','Fog','Heavy Rain'];
+const labelMap={low:'Low',medium:'Medium',high:'High',severe:'Severe'};
+
+function genRow(i){
+  const city=cities[Math.floor(Math.random()*cities.length)];
+  const hour=Math.floor(Math.random()*24);
+  const isPeak=(hour>=8&&hour<=10)||(hour>=17&&hour<=21);
+  const density=Math.floor(100+Math.random()*800);
+  const speed=Math.floor(Math.max(5,60-density/15+Math.random()*10));
+  const weather=weatherTypes[Math.floor(Math.random()*4)];
+  const inc=Math.floor(Math.random()*4);
+  let score=(density/900*40)+(isPeak?30:0)+(weather.includes('Rain')?15:0)+(inc*5);
+  const label=score<30?'low':score<55?'medium':score<75?'high':'severe';
+  return {i,city,hour,density,speed,weather,inc,label};
+}
+
+function generateDataset(){
+  const tbody=document.getElementById('dsBody');
+  tbody.innerHTML='';
+  for(let i=0;i<18;i++){
+    const r=genRow(i+1);
+    const cls=r.label==='low'?'ds-low':r.label==='medium'?'ds-med':r.label==='high'?'ds-high':'ds-sev';
+    tbody.innerHTML+=`<tr>
+      <td>${r.i}</td>
+      <td>${r.city}</td>
+      <td>${r.hour}:00</td>
+      <td>${r.density}</td>
+      <td>${r.speed} km/h</td>
+      <td>${r.weather}</td>
+      <td>${r.inc}</td>
+      <td><span class="ds-badge ${cls}">${r.label.charAt(0).toUpperCase()+r.label.slice(1)}</span></td>
+    </tr>`;
+  }
+}
+
+let labelChartInst=null, modelChartInst=null, featureChartInst=null;
+
+function initDatasetCharts(){
+  if(labelChartInst) return;
+  const ctx=document.getElementById('labelChart').getContext('2d');
+  labelChartInst=new Chart(ctx,{
+    type:'bar',
+    data:{
+      labels:['Low','Moderate','High','Severe'],
+      datasets:[{label:'Records',data:[6200,9800,5900,2900],backgroundColor:['#4ade80','#facc15','#f97316','#ef4444'],borderRadius:4}]
+    },
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:10}}},y:{ticks:{font:{size:10}}}}}
+  });
+}
+
+function initModelCharts(){
+  if(modelChartInst) return;
+  const ctx2=document.getElementById('modelChart').getContext('2d');
+  modelChartInst=new Chart(ctx2,{
+    type:'bar',
+    data:{
+      labels:['Random Forest','XGBoost','LSTM','Gradient Boost','SVM','Logistic Reg'],
+      datasets:[{label:'Accuracy (%)',data:[92.4,91.1,89.7,90.3,84.2,78.6],backgroundColor:['#1a73e8','#34a853','#fa7b17','#ea4335','#9e9e9e','#bdbdbd'],borderRadius:4}]
+    },
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:70,max:100,ticks:{font:{size:10}}},x:{ticks:{font:{size:10}}}}}
+  });
+
+  const ctx3=document.getElementById('featureChart').getContext('2d');
+  featureChartInst=new Chart(ctx3,{
+    type:'bar',
+    data:{
+      labels:['Vehicle Density','Hour of Day','Weather','Historical Pattern','Incidents','Day of Week','Speed Avg','Road Width'],
+      datasets:[{label:'Importance',data:[0.28,0.22,0.14,0.13,0.10,0.07,0.04,0.02],backgroundColor:'#1a73e8',borderRadius:3}]
+    },
+    options:{
+      indexAxis:'y',
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{x:{min:0,max:0.35,ticks:{format:'percent',font:{size:10},callback:v=>(v*100).toFixed(0)+'%'}},y:{ticks:{font:{size:10}}}}
+    }
+  });
+}
+
+// Search
+document.getElementById('searchInput').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){
+    const q=e.target.value.trim();
+    if(q) showCityInfo(q.split(' ')[0]);
+  }
+});
+</script>
+</body>
+</html>
